@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -369,6 +370,23 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
+// createCounted counts and creates as one step, so concurrent creates cannot
+// pass MaxChecks, and releases the lock before the response is written. A zero
+// ID with no error means the limit was reached.
+func (s *Server) createCounted(ctx context.Context, c check.Check) (check.Check, int, error) {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	n, err := s.store.CountChecks(ctx)
+	if err != nil {
+		return check.Check{}, 0, fmt.Errorf("count checks: %w", err)
+	}
+	if n >= s.opts.MaxChecks {
+		return check.Check{}, s.opts.MaxChecks, nil
+	}
+	created, err := s.store.CreateCheck(ctx, c)
+	return created, 0, err
+}
+
 func (s *Server) createCheck(w http.ResponseWriter, r *http.Request) {
 	var in checkInput
 	if !decode(w, r, &in) {
@@ -380,18 +398,11 @@ func (s *Server) createCheck(w http.ResponseWriter, r *http.Request) {
 		invalid(w, errs)
 		return
 	}
-	s.createMu.Lock()
-	defer s.createMu.Unlock()
-	n, err := s.store.CountChecks(r.Context())
-	if err != nil {
-		s.fail(w, r, "count checks", err)
+	created, n, err := s.createCounted(r.Context(), c)
+	if err == nil && created.ID == 0 {
+		conflict(w, "the maximum of "+strconv.Itoa(n)+" checks has been reached")
 		return
 	}
-	if n >= s.opts.MaxChecks {
-		conflict(w, "the maximum of "+strconv.Itoa(s.opts.MaxChecks)+" checks has been reached")
-		return
-	}
-	created, err := s.store.CreateCheck(r.Context(), c)
 	if err != nil {
 		s.fail(w, r, "create check", err)
 		return
