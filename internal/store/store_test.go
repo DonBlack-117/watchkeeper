@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"errors"
 	"math"
 	"strings"
@@ -480,5 +481,28 @@ func TestTriage(t *testing.T) {
 	}
 	if _, err := s.LatestTriage(ctx, incID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("after delete: %v", err)
+	}
+}
+
+// Given a migrated database, then check_results is vacuumed after 1 % of its
+// rows change, incidents have an index per check, and an idle transaction is
+// ended instead of holding locks.
+func TestGivenMigratedDatabase_ThenTunedForLargeResultTables(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	var opts []string
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(reloptions, '{}') FROM pg_class WHERE relname = 'check_results'`).Scan(&opts); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(opts, "autovacuum_vacuum_scale_factor=0.01") {
+		t.Errorf("check_results options = %v", opts)
+	}
+	var idx int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE indexname = 'incidents_check_started'`).Scan(&idx); err != nil || idx != 1 {
+		t.Errorf("incidents_check_started: %d %v", idx, err)
+	}
+	var idle string
+	if err := s.pool.QueryRow(ctx, `SHOW idle_in_transaction_session_timeout`).Scan(&idle); err != nil || idle != "15s" {
+		t.Errorf("idle_in_transaction_session_timeout = %q %v", idle, err)
 	}
 }

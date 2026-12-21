@@ -40,6 +40,8 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	cfg.HealthCheckPeriod = time.Minute
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "10000"
+	// A transaction left open (a stuck handler) must not hold row locks forever.
+	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "15000"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
