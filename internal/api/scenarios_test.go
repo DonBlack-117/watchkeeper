@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/DonBlack-117/watchkeeper/internal/check"
@@ -196,5 +197,21 @@ func TestGivenIPv6Client_WhenRotatingWithinItsSlash64_ThenSameLoginLimit(t *test
 	// Then the eleventh is limited like a single address would be
 	if last != http.StatusTooManyRequests {
 		t.Fatalf("11th attempt from the same /64: %d", last)
+	}
+}
+
+func TestGivenCheckLimit_WhenManyCreatesRace_ThenLimitHolds(t *testing.T) {
+	// Given a limit of 3 checks
+	m := newMem()
+	h := newServerWith(m, Options{MaxChecks: 3})
+	// When 20 creates arrive at the same time
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { send(h, "POST", "/api/v1/checks", validBody, nil) })
+	}
+	wg.Wait()
+	// Then no more than 3 exist
+	if n, _ := m.CountChecks(context.Background()); n != 3 {
+		t.Fatalf("checks = %d, want 3", n)
 	}
 }

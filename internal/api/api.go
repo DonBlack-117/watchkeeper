@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DonBlack-117/watchkeeper/internal/check"
@@ -127,6 +128,9 @@ type Server struct {
 	// triageLimiter caps manual investigations, which cost API tokens.
 	triageLimiter *rateLimiter
 	mux           *http.ServeMux
+	// createMu makes counting and creating one step, so concurrent creates
+	// cannot pass MaxChecks (one process serves the API).
+	createMu sync.Mutex
 }
 
 // New returns a Server.
@@ -376,6 +380,8 @@ func (s *Server) createCheck(w http.ResponseWriter, r *http.Request) {
 		invalid(w, errs)
 		return
 	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	n, err := s.store.CountChecks(r.Context())
 	if err != nil {
 		s.fail(w, r, "count checks", err)
