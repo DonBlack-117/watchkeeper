@@ -215,3 +215,15 @@ func TestOnResultGetsSavedResults(t *testing.T) {
 	defer stop()
 	eventually(t, func() bool { return calls.Load() >= 2 }, "OnResult was not called for saved results")
 }
+
+// Given a new check with a long interval, when the scheduler starts it, then
+// the first run comes within the short start jitter, not up to a full interval.
+func TestGivenLongInterval_WhenCheckStarts_ThenFirstRunIsSoon(t *testing.T) {
+	st := &fakeStore{}
+	c := ck(1)
+	c.IntervalS = 86400 // one day in production units: 86 s here
+	st.set([]check.Check{c}, nil)
+	s := New(st, &fakeRunner{}, quietLog(), Options{IntervalUnit: time.Millisecond, ReloadInterval: time.Hour})
+	defer start(t, s)()
+	eventually(t, func() bool { return st.countFor(1) == 1 }, "first run within the start jitter")
+}

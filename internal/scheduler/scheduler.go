@@ -219,8 +219,10 @@ func (s *Scheduler) loop(ctx context.Context, j *job) {
 	}()
 	interval := time.Duration(c.IntervalS) * s.opts.IntervalUnit
 
-	// Random initial delay so checks created together do not all fire at once.
-	if !sleep(ctx, rand.N(interval)) { //nolint:gosec // jitter does not need a cryptographic source
+	// Random initial delay so checks created together do not all fire at once,
+	// capped at 10 s so a daily check shows data soon after it is created,
+	// edited or the process restarts.
+	if !sleep(ctx, rand.N(min(interval, 10*s.opts.IntervalUnit))) { //nolint:gosec // jitter does not need a cryptographic source
 		return
 	}
 	ticker := time.NewTicker(interval)
