@@ -137,7 +137,7 @@ services:
     networks: [logs]
 
   alloy:
-    image: docker.io/grafana/alloy:v1.21.3
+    image: docker.io/grafana/alloy:v1.23.0
     profiles: [observability]
     restart: unless-stopped
     command:
