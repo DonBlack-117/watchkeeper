@@ -161,10 +161,12 @@ func run() error {
 	alertsCtx, stopAlerts := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopAlerts()
 	go alerts.Run(alertsCtx, alertDrain)
-	// Investigations stop with the alerts, so a diagnosis that finishes during
-	// shutdown can still be queued.
+	// Investigations stop before the alerts, so a diagnosis that finishes
+	// during shutdown is still queued and delivered.
+	triageCtx, stopTriage := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopTriage()
 	if triager != nil {
-		go triager.Run(alertsCtx)
+		go triager.Run(triageCtx)
 	}
 	go prune(ctx, st, cfg.RetentionDays, log)
 	go func() {
@@ -203,21 +205,24 @@ func run() error {
 		err = errors.Join(err, fmt.Errorf("http shutdown: %w", serr))
 	}
 	if metricsSrv != nil {
-		_ = metricsSrv.Shutdown(shutdownCtx)
+		if merr := metricsSrv.Shutdown(shutdownCtx); merr != nil {
+			err = errors.Join(err, fmt.Errorf("metrics shutdown: %w", merr))
+		}
 	}
 	select {
 	case <-schedDone:
 	case <-shutdownCtx.Done():
 		err = errors.Join(err, errors.New("checks still running after the shutdown timeout"))
 	}
-	// Alerts queued by the last runs still go out, within alertDrain.
-	stopAlerts()
+	stopTriage()
 	if triager != nil {
 		select {
 		case <-triager.Done():
 		case <-shutdownCtx.Done():
 		}
 	}
+	// Alerts queued by the last runs and diagnoses still go out, within alertDrain.
+	stopAlerts()
 	select {
 	case <-alerts.Done():
 	case <-shutdownCtx.Done():
