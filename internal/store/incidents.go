@@ -99,6 +99,18 @@ func (s *Store) applyStatus(ctx context.Context, checkID int64, status check.Sta
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// A run that was in flight when the check was paused must not open an
+	// incident: a paused check never runs again to close it. FOR SHARE holds
+	// the row so a pause cannot commit in between.
+	var enabled bool
+	err = tx.QueryRow(ctx, `SELECT enabled FROM checks WHERE id = $1 FOR SHARE`, checkID).Scan(&enabled)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !enabled) {
+		return Transition{}, nil
+	}
+	if err != nil {
+		return Transition{}, fmt.Errorf("read check: %w", err)
+	}
+
 	var inc Incident
 	err = tx.QueryRow(ctx,
 		`SELECT i.id, i.check_id, c.name, i.status, i.started_at, i.notified

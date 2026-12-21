@@ -468,12 +468,13 @@ func (s *Server) patchCheck(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "update check", err)
 		return
 	}
-	// Stop the old job first, so a run against the old target cannot reopen
-	// the incident closed below.
+	// Ask the scheduler to drop the old job. A run of it already in flight can
+	// still finish: the store ignores it for a paused check, and for a new
+	// target the next run's status settles the incident.
 	s.changed()
 	// A paused check, or one pointed at something else, says nothing more
 	// about its open incident: close it instead of leaving it open forever.
-	// A paused check is checked every time, so repeating the request retries.
+	// For a paused check this runs on every request, so repeating one retries.
 	if !updated.Enabled || before.Kind != updated.Kind || before.Target != updated.Target {
 		if _, err := s.store.ResolveOpen(r.Context(), updated.ID, s.now()); err != nil {
 			s.fail(w, r, "resolve incident after edit", err)

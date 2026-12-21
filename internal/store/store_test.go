@@ -506,3 +506,25 @@ func TestGivenMigratedDatabase_ThenTunedForLargeResultTables(t *testing.T) {
 		t.Errorf("idle_in_transaction_session_timeout = %q %v", idle, err)
 	}
 }
+
+// Given a paused check, when a run that started before the pause reports it
+// down, then no incident opens (a paused check never runs again to close it).
+func TestGivenPausedCheck_WhenLateRunReportsDown_ThenNoIncident(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	c, err := s.CreateCheck(ctx, sample("api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Enabled = false
+	if _, err := s.UpdateCheck(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := s.ApplyStatus(ctx, c.ID, check.StatusDown, time.Now(), "timeout")
+	if err != nil || tr.Kind != NoChange || tr.Incident.ID != 0 {
+		t.Fatalf("paused check: %+v %v", tr, err)
+	}
+	if n, _ := s.CountOpenIncidents(ctx); n != 0 {
+		t.Fatalf("open incidents = %d", n)
+	}
+}
