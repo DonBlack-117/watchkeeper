@@ -615,9 +615,11 @@ type fakeAlerts struct {
 	channels []string
 	err      error
 	sent     []string
+	failing  bool
 }
 
 func (f *fakeAlerts) Channels() []string { return f.channels }
+func (f *fakeAlerts) Failing() bool      { return f.failing }
 func (f *fakeAlerts) SendNow(_ context.Context, m notify.Message) error {
 	f.sent = append(f.sent, m.Text)
 	return f.err

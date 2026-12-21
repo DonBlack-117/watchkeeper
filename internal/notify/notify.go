@@ -5,8 +5,10 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sync/atomic"
 	"time"
 )
 
@@ -56,6 +58,7 @@ type Dispatcher struct {
 	queue     chan Message
 	backoff   func(attempt int) time.Duration
 	done      chan struct{}
+	failing   atomic.Bool // last delivery failed on some channel
 }
 
 // NewDispatcher returns a dispatcher; with no notifiers, Enqueue drops messages.
@@ -69,6 +72,10 @@ func NewDispatcher(log *slog.Logger, rec Recorder, notifiers ...Notifier) *Dispa
 		done:      make(chan struct{}),
 	}
 }
+
+// Failing reports whether the last queued alert could not be delivered, so the
+// dashboard can warn that alerts are not reaching anyone.
+func (d *Dispatcher) Failing() bool { return d.failing.Load() }
 
 // Enabled reports whether any channel is configured.
 func (d *Dispatcher) Enabled() bool { return len(d.notifiers) > 0 }
@@ -149,38 +156,47 @@ func (d *Dispatcher) Run(stop context.Context, drain time.Duration) {
 func (d *Dispatcher) Done() <-chan struct{} { return d.done }
 
 func (d *Dispatcher) deliver(ctx context.Context, m Message) {
-	// A panic in a Notifier.Send must not take down the dispatcher goroutine and
-	// with it every later alert; one bad message is dropped and logged instead.
+	failed := false
+	for _, n := range d.notifiers {
+		if err := d.deliverTo(ctx, n, m); err != nil {
+			failed = true
+		}
+	}
+	d.failing.Store(failed)
+}
+
+// deliverTo sends m to one channel with retries. A panic in Send is recovered
+// here, so one bad channel neither stops the dispatcher nor skips the others.
+func (d *Dispatcher) deliverTo(ctx context.Context, n Notifier, m Message) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			d.log.Error("alert dispatcher panicked", "panic", v, "stack", string(debug.Stack()))
-		}
-	}()
-	for _, n := range d.notifiers {
-		var err error
-		for attempt := range maxAttempts {
-			sctx, cancel := context.WithTimeout(ctx, sendTimeout)
-			err = n.Send(sctx, m)
-			cancel()
-			var perm *Permanent
-			if err == nil || errors.As(err, &perm) || attempt == maxAttempts-1 {
-				break
-			}
-			wait := d.backoff(attempt)
-			var ra *RetryAfter
-			if errors.As(err, &ra) && ra.Wait > 0 {
-				wait = min(ra.Wait, maxWait)
-			}
-			d.log.Warn("alert failed; retrying", "channel", n.Name(), "attempt", attempt+1, "wait", wait, "err", err)
-			if !sleep(ctx, wait) {
-				break
-			}
+			d.log.Error("alert dispatcher panicked", "channel", n.Name(), "panic", v, "stack", string(debug.Stack()))
+			err = fmt.Errorf("panic: %v", v)
 		}
 		d.record(n.Name(), result(err))
 		if err != nil {
 			d.log.Error("alert not delivered", "channel", n.Name(), "err", err)
 		}
+	}()
+	for attempt := range maxAttempts {
+		sctx, cancel := context.WithTimeout(ctx, sendTimeout)
+		err = n.Send(sctx, m)
+		cancel()
+		var perm *Permanent
+		if err == nil || errors.As(err, &perm) || attempt == maxAttempts-1 {
+			return err
+		}
+		wait := d.backoff(attempt)
+		var ra *RetryAfter
+		if errors.As(err, &ra) && ra.Wait > 0 {
+			wait = min(ra.Wait, maxWait)
+		}
+		d.log.Warn("alert failed; retrying", "channel", n.Name(), "attempt", attempt+1, "wait", wait, "err", err)
+		if !sleep(ctx, wait) {
+			return err
+		}
 	}
+	return err
 }
 
 func (d *Dispatcher) record(channel, res string) {

@@ -60,6 +60,8 @@ export interface Summary {
   openIncidents: number;
   /** Configured alert channels, for example ["telegram"]. */
   alertChannels: string[];
+  /** The last queued alert could not be delivered on some channel. */
+  alertsFailing?: boolean;
   checks: number;
   enabled: number;
   operational: number;

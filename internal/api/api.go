@@ -56,6 +56,8 @@ type HTTPObserver interface {
 // Alerts is the alert channel as seen by the API; *notify.Dispatcher implements it.
 type Alerts interface {
 	Channels() []string
+	// Failing reports that the last queued alert was not delivered.
+	Failing() bool
 	SendNow(ctx context.Context, m notify.Message) error
 }
 
@@ -645,9 +647,9 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "count incidents", err)
 		return
 	}
-	channels := []string{}
+	channels, alertsFailing := []string{}, false
 	if s.opts.Alerts != nil {
-		channels = s.opts.Alerts.Channels()
+		channels, alertsFailing = s.opts.Alerts.Channels(), s.opts.Alerts.Failing()
 	}
 	triage := map[string]any{"enabled": s.triageEnabled()}
 	if s.triageEnabled() {
@@ -657,6 +659,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 		"triage":        triage,
 		"openIncidents": open,
 		"alertChannels": channels,
+		"alertsFailing": alertsFailing,
 		"checks":        len(checks),
 		"enabled":       enabled,
 		"operational":   counts[check.StatusOperational],

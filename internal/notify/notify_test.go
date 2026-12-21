@@ -240,3 +240,24 @@ func TestLongMessageFallsBackToPlainText(t *testing.T) {
 		t.Fatalf("long message: parse_mode=%v len=%d", got["parse_mode"], len([]rune(got["text"].(string))))
 	}
 }
+
+// Given Telegram rejects every alert, when an alert is delivered, then the
+// dispatcher reports it is failing until a later alert goes through.
+func TestGivenRejectedAlerts_WhenDelivered_ThenFailingUntilOneSucceeds(t *testing.T) {
+	n := &fakeNotifier{fails: 1, err: &Permanent{errors.New("bot blocked")}}
+	rec := &counts{m: map[string]int{}}
+	d := fastDispatcher(rec, n)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx, time.Second)
+	d.Enqueue(Message{Text: "down"})
+	eventually(t, func() bool { return rec.get("fake/error") == 1 })
+	if !d.Failing() {
+		t.Fatal("a lost alert must be visible")
+	}
+	d.Enqueue(Message{Text: "up"})
+	eventually(t, func() bool { return rec.get("fake/sent") == 1 })
+	if d.Failing() {
+		t.Fatal("a delivered alert clears the failure")
+	}
+}

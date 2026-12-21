@@ -341,6 +341,12 @@ export function Dashboard({
                   {alertsOn
                     ? `Alerts: ${s.alertChannels.join(", ")}`
                     : "Alerts off: set WK_TELEGRAM_BOT_TOKEN"}
+                  {s.alertsFailing && (
+                    <strong>
+                      {" "}
+                      (last alert was not delivered: send a test alert)
+                    </strong>
+                  )}
                   {" · "}
                   {triageOn
                     ? `AI triage: ${s.triage.model ?? "on"}`

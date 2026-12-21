@@ -142,3 +142,15 @@ func TestGivenNoAuthOnLoopback_WhenHostIsRebound_ThenForbidden(t *testing.T) {
 		t.Fatalf("rebound Host: %d", rec.Code)
 	}
 }
+
+func TestGivenAlertsFailing_WhenSummaryRead_ThenItSaysSo(t *testing.T) {
+	// Given Telegram rejected the last alert
+	a := &fakeAlerts{channels: []string{"telegram"}, failing: true}
+	h := newServerWith(newMem(), Options{Alerts: a})
+	// When the dashboard reads the summary
+	_, body := do(t, h, "GET", "/api/v1/summary", "")
+	// Then it reports that alerts are failing
+	if body["data"].(map[string]any)["alertsFailing"] != true {
+		t.Fatalf("summary: %v", body["data"])
+	}
+}
