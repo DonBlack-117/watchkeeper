@@ -167,6 +167,8 @@ export function Dashboard({
       reloadIncidents();
       setTimeout(() => {
         setPending((prev) => {
+          // A later click stored another value: that lock is not this one's.
+          if (prev.get(incidentId) !== supersede) return prev;
           const next = new Map(prev);
           next.delete(incidentId);
           return next;

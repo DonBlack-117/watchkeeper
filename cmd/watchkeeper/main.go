@@ -161,8 +161,8 @@ func run() error {
 	alertsCtx, stopAlerts := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopAlerts()
 	go alerts.Run(alertsCtx, alertDrain)
-	// Investigations stop before the alerts, so a diagnosis that finishes
-	// during shutdown is still queued and delivered.
+	// Investigations stop before the alerts: one cut short by the shutdown is
+	// marked failed, and whatever it queued still goes out.
 	triageCtx, stopTriage := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopTriage()
 	if triager != nil {
