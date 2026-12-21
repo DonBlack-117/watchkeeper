@@ -27,7 +27,9 @@ export function usePoll<T>(
     loading: boolean;
   }>({ key, loading: true });
   const fetcherRef = useRef(fetcher);
-  const [tick, setTick] = useState(0);
+  // Set by the effect: reload asks it for a fresh request without restarting
+  // the effect, which would abort a slow request on every call.
+  const reloadRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     fetcherRef.current = fetcher;
@@ -37,6 +39,7 @@ export function usePoll<T>(
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight: AbortController | undefined;
+    let again = false; // reload asked while a request was in flight
     // A function, so the check is re-read after each await.
     const stopped = () => cancelled;
 
@@ -71,7 +74,15 @@ export function usePoll<T>(
       } finally {
         inFlight = undefined;
       }
-      if (!stopped()) schedule();
+      if (stopped()) return;
+      if (again) {
+        again = false;
+        void run();
+      } else schedule();
+    };
+    reloadRef.current = () => {
+      if (inFlight) again = true;
+      else void run();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") void run();
@@ -89,10 +100,10 @@ export function usePoll<T>(
       inFlight?.abort();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [intervalMs, key, tick]);
+  }, [intervalMs, key]);
 
   const reload = useCallback(() => {
-    setTick((t) => t + 1);
+    reloadRef.current();
   }, []);
 
   const current = Object.is(state.key, key);
