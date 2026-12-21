@@ -4,6 +4,8 @@ package api
 // form, so a fix that breaks a main flow fails here.
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,5 +154,27 @@ func TestGivenAlertsFailing_WhenSummaryRead_ThenItSaysSo(t *testing.T) {
 	// Then it reports that alerts are failing
 	if body["data"].(map[string]any)["alertsFailing"] != true {
 		t.Fatalf("summary: %v", body["data"])
+	}
+}
+
+func TestGivenOpenIncident_WhenPauseCannotCloseIt_ThenErrorAndRetryCloses(t *testing.T) {
+	// Given a check with an open incident
+	m := newMem()
+	h := newServer(m)
+	do(t, h, "POST", "/api/v1/checks", validBody)
+	m.incidents = sampleIncidents()
+	open := func() int { n, _ := m.CountOpenIncidents(context.Background()); return n }
+	before := open()
+	// When pausing it and the database fails to close the incident
+	m.resolveErr = errors.New("db down")
+	rec, _ := do(t, h, "PATCH", "/api/v1/checks/1", `{"enabled":false}`)
+	// Then the client hears about it instead of a silent 200
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("pause with failed close: %d", rec.Code)
+	}
+	// And sending the same request again closes it
+	m.resolveErr = nil
+	if rec, _ := do(t, h, "PATCH", "/api/v1/checks/1", `{"enabled":false}`); rec.Code != http.StatusOK || open() != before-1 {
+		t.Fatalf("retry: %d, open %d (was %d)", rec.Code, open(), before)
 	}
 }

@@ -30,6 +30,7 @@ type memStore struct {
 	pingErr  error
 
 	sessionLookups int
+	resolveErr     error
 	incidents      []store.Incident
 	triages        map[int64]store.Triage // latest per incident
 }
@@ -223,6 +224,9 @@ func (m *memStore) ListIncidents(_ context.Context, q store.IncidentQuery) ([]st
 func (m *memStore) ResolveOpen(_ context.Context, checkID int64, at time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.resolveErr != nil {
+		return false, m.resolveErr
+	}
 	for i := range m.incidents {
 		if m.incidents[i].CheckID == checkID && m.incidents[i].ResolvedAt == nil {
 			m.incidents[i].ResolvedAt = &at
