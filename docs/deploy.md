@@ -112,3 +112,19 @@ sed -i 's#^WK_IMAGE=.*#WK_IMAGE=ghcr.io/donblack-117/watchkeeper:sha-<old>#' .en
 ```
 
 Cost: a `t4g.small` with 20 GiB of gp3 and a public IPv4 address stays around 17 USD a month (a `t3.micro` without the observability profile, around 13 USD), covered by the credits of a new account's free plan.
+
+### Upgrading a server set up before PostgreSQL 18
+
+Earlier versions ran PostgreSQL 16 with the app as the database superuser. PostgreSQL 18 cannot read a 16 data folder, and the new app role is only created on an empty volume. Move the data with a dump:
+
+```bash
+cd /opt/watchkeeper
+docker compose exec -T postgres pg_dump -U watchkeeper --no-owner watchkeeper > wk.sql   # still on 16
+docker compose down && docker volume rm watchkeeper_pgdata
+# copy the new compose.yaml, postgres-init.sh and .env.example; add WK_DB_PASSWORD to .env
+docker compose up -d postgres
+docker compose exec -T postgres psql -U watchkeeper -d watchkeeper < wk.sql
+docker compose up -d
+```
+
+If you have no history to keep, skip the dump and the restore.

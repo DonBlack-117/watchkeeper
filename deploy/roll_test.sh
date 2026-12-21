@@ -12,11 +12,12 @@ echo "$*" >>"$FAKE_LOG"
 case "$*" in
   "compose ps -q app") echo abc123 ;;
   inspect*) echo "${FAKE_HEALTH:-healthy}" ;;
+  "compose pull app") [[ -n "${FAKE_PULL_FAIL:-}" ]] && grep -q bbbb .env && exit 1 ;;
 esac
 exit 0
 FAKE
 chmod +x "$work/bin/docker"
-export PATH="$work/bin:$PATH" WK_ROLL_DIR="$work" WK_ROLL_WAIT=2 WK_ROLL_SLEEP=0 FAKE_LOG="$work/log"
+export PATH="$work/bin:$PATH" WK_ROLL_TEST=1 WK_ROLL_DIR="$work" WK_ROLL_WAIT=2 WK_ROLL_SLEEP=0 FAKE_LOG="$work/log"
 old=ghcr.io/donblack-117/watchkeeper:sha-aaaaaaaaaaaa
 new=ghcr.io/donblack-117/watchkeeper:sha-bbbbbbbbbbbb
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -33,6 +34,18 @@ if FAKE_HEALTH=unhealthy SSH_ORIGINAL_COMMAND=$new bash "$here/roll.sh" >/dev/nu
   fail "unhealthy roll must exit non-zero"
 fi
 grep -qx "WK_IMAGE=$old" "$work/.env" || fail "previous image not restored"
+
+# Given the new image cannot be pulled, then the previous one is restored.
+echo "WK_IMAGE=$old" >"$work/.env"
+if FAKE_PULL_FAIL=1 SSH_ORIGINAL_COMMAND=$new bash "$here/roll.sh" >/dev/null 2>&1; then
+  fail "failed pull must exit non-zero"
+fi
+grep -qx "WK_IMAGE=$old" "$work/.env" || fail "previous image not restored after a failed pull"
+
+# Given the test switches are set without WK_ROLL_TEST, then they are ignored.
+echo "WK_IMAGE=$old" >"$work/.env"
+WK_ROLL_TEST= SSH_ORIGINAL_COMMAND=$new bash "$here/roll.sh" >/dev/null 2>&1 || true
+grep -qx "WK_IMAGE=$old" "$work/.env" || fail "WK_ROLL_DIR honoured without WK_ROLL_TEST"
 
 # Given a tag from somewhere else, then it is refused before touching .env.
 SSH_ORIGINAL_COMMAND="evil.io/x:latest" bash "$here/roll.sh" 2>/dev/null && fail "foreign image accepted"
