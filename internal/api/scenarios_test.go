@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -176,5 +177,24 @@ func TestGivenOpenIncident_WhenPauseCannotCloseIt_ThenErrorAndRetryCloses(t *tes
 	m.resolveErr = nil
 	if rec, _ := do(t, h, "PATCH", "/api/v1/checks/1", `{"enabled":false}`); rec.Code != http.StatusOK || open() != before-1 {
 		t.Fatalf("retry: %d, open %d (was %d)", rec.Code, open(), before)
+	}
+}
+
+func TestGivenIPv6Client_WhenRotatingWithinItsSlash64_ThenSameLoginLimit(t *testing.T) {
+	// Given the login limit of 10 attempts per minute
+	h := newServerWith(newMem(), Options{RequireLogin: true})
+	last := 0
+	// When one client sends 11 attempts, each from another address of its /64
+	for i := range 11 {
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"username":"a","password":"b"}`))
+		req.RemoteAddr = fmt.Sprintf("[2001:db8:1:2::%x]:5000", i+1)
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		last = rec.Code
+	}
+	// Then the eleventh is limited like a single address would be
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("11th attempt from the same /64: %d", last)
 	}
 }
