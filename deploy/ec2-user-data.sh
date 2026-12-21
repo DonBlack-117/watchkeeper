@@ -33,7 +33,7 @@ install -d -o ec2-user -g ec2-user -m 750 /opt/watchkeeper
 
 # Deploy user: not in the docker group. Its key may only run roll.sh through
 # sudo (forced command in authorized_keys, added by hand; see docs/deploy.md).
-useradd --create-home --shell /bin/bash deploy || true
+id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
 install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
 curl -fsSL -o /usr/local/sbin/watchkeeper-roll "$ROLL_URL"
 chown root:root /usr/local/sbin/watchkeeper-roll
