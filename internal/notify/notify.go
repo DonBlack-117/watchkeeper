@@ -118,6 +118,9 @@ func (d *Dispatcher) SendNow(ctx context.Context, m Message) error {
 			errs = append(errs, err)
 		}
 	}
+	// The dashboard's "not delivered" warning tells the user to send a test
+	// alert, so its result counts like any other delivery.
+	d.failing.Store(len(errs) > 0)
 	return errors.Join(errs...)
 }
 

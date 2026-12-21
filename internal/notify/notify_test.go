@@ -261,3 +261,15 @@ func TestGivenRejectedAlerts_WhenDelivered_ThenFailingUntilOneSucceeds(t *testin
 		t.Fatal("a delivered alert clears the failure")
 	}
 }
+
+// Given alerts are failing, when a test alert goes through, then the warning clears.
+func TestGivenFailing_WhenTestAlertSucceeds_ThenNotFailing(t *testing.T) {
+	n := &fakeNotifier{fails: 1, err: &Permanent{errors.New("bot blocked")}}
+	d := fastDispatcher(&counts{m: map[string]int{}}, n)
+	if err := d.SendNow(context.Background(), Message{Text: "test"}); err == nil || !d.Failing() {
+		t.Fatalf("failed test alert: err %v, failing %v", err, d.Failing())
+	}
+	if err := d.SendNow(context.Background(), Message{Text: "test"}); err != nil || d.Failing() {
+		t.Fatalf("working test alert: err %v, failing %v", err, d.Failing())
+	}
+}
