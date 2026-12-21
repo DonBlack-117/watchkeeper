@@ -2,6 +2,7 @@ package incident
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -22,6 +23,7 @@ type fakeStore struct {
 	open    map[int64]*store.Incident
 	nextID  int64
 	notices map[string]bool
+	err     error // returned by RecentResultsFor when set
 }
 
 func newFake() *fakeStore {
@@ -31,6 +33,9 @@ func newFake() *fakeStore {
 func (f *fakeStore) RecentResultsFor(_ context.Context, id int64, n int, _ time.Time) ([]check.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
 	rs := f.results[id]
 	return rs[:min(n, len(rs))], nil
 }
@@ -271,5 +276,24 @@ func TestOnDownCalledOncePerEscalation(t *testing.T) {
 	}
 	if !f.open[1].Notified || len(s.msgs) != 1 {
 		t.Error("the down alert is queued before the investigation starts")
+	}
+}
+
+// Given the database fails while updating incidents, when it happens three
+// runs in a row, then Healthy reports it until a run succeeds.
+func TestGivenIncidentUpdatesFail_WhenRepeated_ThenUnhealthyUntilOneWorks(t *testing.T) {
+	m, f, _ := newManager(Options{})
+	t0 := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	f.err = errors.New("db down")
+	for i := range 3 {
+		run(m, f, false, 0, t0.Add(time.Duration(i)*time.Minute))
+	}
+	if m.Healthy() == nil {
+		t.Fatal("three failed incident updates must be reported")
+	}
+	f.err = nil
+	run(m, f, true, 100, t0.Add(5*time.Minute))
+	if err := m.Healthy(); err != nil {
+		t.Fatalf("a working update clears it: %v", err)
 	}
 }

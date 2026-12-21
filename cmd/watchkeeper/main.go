@@ -128,7 +128,7 @@ func run() error {
 		AllowPrivate:   cfg.AllowPrivate,
 		LoopbackOnly:   cfg.APIToken == "" && cfg.AdminUser == "",
 		MaxChecks:      cfg.MaxChecks,
-		Health:         sched.Healthy,
+		Health:         func() error { return errors.Join(sched.Healthy(), incidents.Healthy()) },
 		OnChange:       func() { sched.Reload() },
 		RequireLogin:   cfg.AdminUser != "",
 		SecureCookie:   cfg.SecureCookie,
