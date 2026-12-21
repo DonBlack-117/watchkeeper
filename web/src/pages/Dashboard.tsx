@@ -23,6 +23,9 @@ import { IncidentList } from "../components/IncidentList";
 const REFRESH_MS = 30_000;
 const EMPTY_DAYS: null[] = Array<null>(90).fill(null);
 
+/** Longest time the Investigate button stays hidden waiting for the new run. */
+const PENDING_LOCK_MS = 60_000;
+
 export function Dashboard({
   username,
   onLogout,
@@ -160,7 +163,15 @@ export function Dashboard({
       setToast("Claude is investigating the incident.");
       // The lock stays (button hidden, no stale diagnosis) until the refetch
       // reports a run with a newer startedAt; `starting` above clears it then.
+      // If that never shows up (refetch failing), release it after a minute.
       reloadIncidents();
+      setTimeout(() => {
+        setPending((prev) => {
+          const next = new Map(prev);
+          next.delete(incidentId);
+          return next;
+        });
+      }, PENDING_LOCK_MS);
     } catch (e) {
       setToast(
         e instanceof Error
