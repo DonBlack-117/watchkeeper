@@ -5,6 +5,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -99,5 +100,45 @@ func TestGivenSession_WhenLoggingOutCrossSite_ThenSessionSurvives(t *testing.T) 
 	// Then it is refused and the session still works
 	if rec.Code != http.StatusForbidden || len(m.sessions) != 1 {
 		t.Fatalf("cross-site logout: %d, sessions %d", rec.Code, len(m.sessions))
+	}
+}
+
+func TestGivenNoAuthOnLoopback_WhenAnotherSitePosts_ThenForbidden(t *testing.T) {
+	// Given a local server without token or login
+	m := newMem()
+	h := newServerWith(m, Options{LoopbackOnly: true})
+	local := func(method, path, body string, header map[string]string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = "127.0.0.1:8090"
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	// When a web page on another origin sends a simple POST
+	code := local("POST", "/api/v1/checks", validBody, map[string]string{"Origin": "https://evil.example", "Content-Type": "text/plain"})
+	// Then it is refused and nothing is created
+	if code != http.StatusForbidden || len(m.checks) != 0 {
+		t.Fatalf("cross-site POST: %d, checks %d", code, len(m.checks))
+	}
+	// And curl (no Origin) and the dashboard itself still work
+	if code := local("POST", "/api/v1/checks", validBody, nil); code != http.StatusCreated {
+		t.Fatalf("curl POST: %d", code)
+	}
+	if code := local("GET", "/api/v1/checks", "", map[string]string{"Origin": "http://127.0.0.1:8090"}); code != http.StatusOK {
+		t.Fatalf("dashboard GET: %d", code)
+	}
+}
+
+func TestGivenNoAuthOnLoopback_WhenHostIsRebound_ThenForbidden(t *testing.T) {
+	// Given a local server without token or login
+	h := newServerWith(newMem(), Options{LoopbackOnly: true})
+	// When a rebound DNS name reaches it with its own Host header
+	rec := send(h, "GET", "/api/v1/checks", "", nil) // Host: example.com
+	// Then the API refuses to answer
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("rebound Host: %d", rec.Code)
 	}
 }

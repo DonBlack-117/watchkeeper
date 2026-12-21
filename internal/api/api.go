@@ -92,6 +92,10 @@ type Options struct {
 	Alerts Alerts
 	// Triage, when set, runs AI investigations of incidents.
 	Triage Triage
+	// LoopbackOnly answers the API only to Host values on a loopback address and
+	// refuses state changes from other origins. main sets it when auth is off,
+	// which config only allows on loopback, against DNS rebinding and CSRF.
+	LoopbackOnly bool
 	// AllowPrivate accepts loopback and private targets at validation time.
 	AllowPrivate bool
 	// MaxChecks caps how many checks can exist (default 200).

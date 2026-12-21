@@ -126,6 +126,7 @@ func run() error {
 	apiOpts := api.Options{
 		Token:          cfg.APIToken,
 		AllowPrivate:   cfg.AllowPrivate,
+		LoopbackOnly:   cfg.APIToken == "" && cfg.AdminUser == "",
 		MaxChecks:      cfg.MaxChecks,
 		Health:         sched.Healthy,
 		OnChange:       func() { sched.Reload() },
