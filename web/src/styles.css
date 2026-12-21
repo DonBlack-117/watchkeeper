@@ -1067,3 +1067,13 @@ dialog::backdrop {
     transform: rotate(360deg);
   }
 }
+
+/* Render crash fallback (ErrorBoundary). */
+.crash {
+  max-width: 28rem;
+  margin: 20vh auto 0;
+  padding: 0 1.5rem;
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
