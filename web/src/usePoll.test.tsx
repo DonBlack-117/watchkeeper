@@ -19,6 +19,28 @@ function controlled() {
 }
 
 describe("usePoll", () => {
+  it("lets a slow request finish when reload is called again and again", async () => {
+    const { fetcher, pending } = controlled();
+    const { result } = renderHook(() => usePoll(() => fetcher("a"), 30_000));
+    // Given a slow request, when reload fires every 5 s meanwhile
+    for (let i = 0; i < 3; i++) {
+      act(() => {
+        result.current.reload();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    }
+    // Then the first request was not aborted and its data arrives
+    await act(async () => {
+      pending[0]?.resolve("slow");
+      await Promise.resolve();
+    });
+    expect(result.current.data).toBe("slow");
+    // And one fresh request follows to pick up what changed meanwhile
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("polls on the interval and keeps one request in flight", async () => {
     const { fetcher, pending } = controlled();
     renderHook(() => usePoll(() => fetcher("a"), 1000));

@@ -107,6 +107,10 @@ func TestHandshakeAndList(t *testing.T) {
 	for _, tl := range tools {
 		m := tl.(map[string]any)
 		names = append(names, m["name"].(string))
+		// Pausing hides an outage, so clients must ask before running it.
+		if ann := m["annotations"].(map[string]any); m["name"] == "set_check_enabled" && (ann["readOnlyHint"] != false || ann["destructiveHint"] != true) {
+			t.Errorf("set_check_enabled annotations = %v", ann)
+		}
 		if m["inputSchema"].(map[string]any)["type"] != "object" {
 			t.Errorf("%s: schema must be an object", m["name"])
 		}

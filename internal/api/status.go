@@ -126,8 +126,22 @@ func (l *rateLimiter) allow(ip string, now time.Time) bool {
 	if now.Sub(l.start) >= l.window {
 		l.start, l.counts = now, map[string]int{}
 	}
-	l.counts[ip]++
-	return l.counts[ip] <= l.limit
+	key := limitKey(ip)
+	l.counts[key]++
+	return l.counts[key] <= l.limit
+}
+
+// limitKey groups IPv6 clients by their /64, which one subscriber usually
+// owns whole, so rotating addresses inside it does not reset the limit.
+func limitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Unmap().Is4() {
+		return ip
+	}
+	if p, err := addr.Prefix(64); err == nil {
+		return p.String()
+	}
+	return ip
 }
 
 // clientIP is the address rate limits count. Behind a trusted reverse proxy it

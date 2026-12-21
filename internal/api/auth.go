@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -77,6 +79,17 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r) // frontend files: no session lookup per asset
 			return
 		}
+		if s.opts.LoopbackOnly && !s.authEnabled() {
+			if !loopbackHost(r.Host) {
+				forbidden(w, "unexpected Host header")
+				return
+			}
+			// Browsers send Origin on every cross-site POST; curl sends none.
+			if !safeMethod(r.Method) && r.Header.Get("Origin") != "" && !sameOrigin(r) {
+				forbidden(w, "cross-origin request rejected")
+				return
+			}
+		}
 		if s.opts.Token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) == 1 {
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, principal{Token: true})))
 			return
@@ -119,6 +132,19 @@ func sameOrigin(r *http.Request) bool {
 	}
 	u, err := url.Parse(o)
 	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+}
+
+// loopbackHost reports whether host (with or without port) names this machine.
+func loopbackHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
 }
 
 func hashToken(token string) []byte {

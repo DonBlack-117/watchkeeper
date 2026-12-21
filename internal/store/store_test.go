@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func newStore(t *testing.T) *Store {
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	ctx := context.Background()
 
-	pg, err := postgres.Run(ctx, "docker.io/library/postgres:16-alpine",
+	pg, err := postgres.Run(ctx, "docker.io/library/postgres:18-alpine",
 		postgres.WithDatabase("watchkeeper"),
 		postgres.WithUsername("watchkeeper"),
 		postgres.WithPassword("watchkeeper"),
@@ -480,5 +481,50 @@ func TestTriage(t *testing.T) {
 	}
 	if _, err := s.LatestTriage(ctx, incID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("after delete: %v", err)
+	}
+}
+
+// Given a migrated database, then check_results is vacuumed after 1 % of its
+// rows change, incidents have an index per check, and an idle transaction is
+// ended instead of holding locks.
+func TestGivenMigratedDatabase_ThenTunedForLargeResultTables(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	var opts []string
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(reloptions, '{}') FROM pg_class WHERE relname = 'check_results'`).Scan(&opts); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(opts, "autovacuum_vacuum_scale_factor=0.01") {
+		t.Errorf("check_results options = %v", opts)
+	}
+	var idx int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE indexname = 'incidents_check_started'`).Scan(&idx); err != nil || idx != 1 {
+		t.Errorf("incidents_check_started: %d %v", idx, err)
+	}
+	var idle string
+	if err := s.pool.QueryRow(ctx, `SHOW idle_in_transaction_session_timeout`).Scan(&idle); err != nil || idle != "15s" {
+		t.Errorf("idle_in_transaction_session_timeout = %q %v", idle, err)
+	}
+}
+
+// Given a paused check, when a run that started before the pause reports it
+// down, then no incident opens (a paused check never runs again to close it).
+func TestGivenPausedCheck_WhenLateRunReportsDown_ThenNoIncident(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	c, err := s.CreateCheck(ctx, sample("api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Enabled = false
+	if _, err := s.UpdateCheck(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := s.ApplyStatus(ctx, c.ID, check.StatusDown, time.Now(), "timeout")
+	if err != nil || tr.Kind != NoChange || tr.Incident.ID != 0 {
+		t.Fatalf("paused check: %+v %v", tr, err)
+	}
+	if n, _ := s.CountOpenIncidents(ctx); n != 0 {
+		t.Fatalf("open incidents = %d", n)
 	}
 }

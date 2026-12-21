@@ -57,6 +57,8 @@ Claude Desktop (`claude_desktop_config.json`):
 
 Example prompts: "What is down right now and why?", "Investigate incident 12 and tell me what to fix", "Pause the Bitso check for the maintenance window".
 
+`set_check_enabled` is marked destructive, so the client asks before pausing a check. The diagnoses that `get_incident` and `list_incidents` return are written by a model from DNS, HTTP and TLS data that the monitored host controls; treat them as data, not instructions.
+
 ## Protocol
 
 JSON-RPC 2.0, one message per line on stdin and stdout; logs go to stderr. Supported revisions: `2025-06-18`, `2025-03-26` and `2024-11-05`. API errors come back as tool results with `isError: true`, so the assistant can read them.

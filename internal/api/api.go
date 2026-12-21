@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DonBlack-117/watchkeeper/internal/check"
@@ -56,6 +58,8 @@ type HTTPObserver interface {
 // Alerts is the alert channel as seen by the API; *notify.Dispatcher implements it.
 type Alerts interface {
 	Channels() []string
+	// Failing reports that the last queued alert was not delivered.
+	Failing() bool
 	SendNow(ctx context.Context, m notify.Message) error
 }
 
@@ -92,6 +96,10 @@ type Options struct {
 	Alerts Alerts
 	// Triage, when set, runs AI investigations of incidents.
 	Triage Triage
+	// LoopbackOnly answers the API only to Host values on a loopback address and
+	// refuses state changes from other origins. main sets it when auth is off,
+	// which config only allows on loopback, against DNS rebinding and CSRF.
+	LoopbackOnly bool
 	// AllowPrivate accepts loopback and private targets at validation time.
 	AllowPrivate bool
 	// MaxChecks caps how many checks can exist (default 200).
@@ -121,6 +129,9 @@ type Server struct {
 	// triageLimiter caps manual investigations, which cost API tokens.
 	triageLimiter *rateLimiter
 	mux           *http.ServeMux
+	// createMu makes counting and creating one step, so concurrent creates
+	// cannot pass MaxChecks (one process serves the API).
+	createMu sync.Mutex
 }
 
 // New returns a Server.
@@ -359,6 +370,23 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
+// createCounted counts and creates as one step, so concurrent creates cannot
+// pass MaxChecks, and releases the lock before the response is written. A zero
+// ID with no error means the limit was reached.
+func (s *Server) createCounted(ctx context.Context, c check.Check) (check.Check, int, error) {
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	n, err := s.store.CountChecks(ctx)
+	if err != nil {
+		return check.Check{}, 0, fmt.Errorf("count checks: %w", err)
+	}
+	if n >= s.opts.MaxChecks {
+		return check.Check{}, s.opts.MaxChecks, nil
+	}
+	created, err := s.store.CreateCheck(ctx, c)
+	return created, 0, err
+}
+
 func (s *Server) createCheck(w http.ResponseWriter, r *http.Request) {
 	var in checkInput
 	if !decode(w, r, &in) {
@@ -370,16 +398,11 @@ func (s *Server) createCheck(w http.ResponseWriter, r *http.Request) {
 		invalid(w, errs)
 		return
 	}
-	n, err := s.store.CountChecks(r.Context())
-	if err != nil {
-		s.fail(w, r, "count checks", err)
+	created, n, err := s.createCounted(r.Context(), c)
+	if err == nil && created.ID == 0 {
+		conflict(w, "the maximum of "+strconv.Itoa(n)+" checks has been reached")
 		return
 	}
-	if n >= s.opts.MaxChecks {
-		conflict(w, "the maximum of "+strconv.Itoa(s.opts.MaxChecks)+" checks has been reached")
-		return
-	}
-	created, err := s.store.CreateCheck(r.Context(), c)
 	if err != nil {
 		s.fail(w, r, "create check", err)
 		return
@@ -456,14 +479,19 @@ func (s *Server) patchCheck(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "update check", err)
 		return
 	}
+	// Ask the scheduler to drop the old job. A run of it already in flight can
+	// still finish: the store ignores it for a paused check, and for a new
+	// target the next run's status settles the incident.
+	s.changed()
 	// A paused check, or one pointed at something else, says nothing more
 	// about its open incident: close it instead of leaving it open forever.
-	if before.Enabled && !updated.Enabled || before.Kind != updated.Kind || before.Target != updated.Target {
+	// For a paused check this runs on every request, so repeating one retries.
+	if !updated.Enabled || before.Kind != updated.Kind || before.Target != updated.Target {
 		if _, err := s.store.ResolveOpen(r.Context(), updated.ID, s.now()); err != nil {
-			s.log.ErrorContext(r.Context(), "resolve incident after edit", "check_id", updated.ID, "err", err)
+			s.fail(w, r, "resolve incident after edit", err)
+			return
 		}
 	}
-	s.changed()
 	writeJSON(w, http.StatusOK, map[string]any{"data": view(updated, nil)})
 }
 
@@ -641,9 +669,9 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "count incidents", err)
 		return
 	}
-	channels := []string{}
+	channels, alertsFailing := []string{}, false
 	if s.opts.Alerts != nil {
-		channels = s.opts.Alerts.Channels()
+		channels, alertsFailing = s.opts.Alerts.Channels(), s.opts.Alerts.Failing()
 	}
 	triage := map[string]any{"enabled": s.triageEnabled()}
 	if s.triageEnabled() {
@@ -653,6 +681,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 		"triage":        triage,
 		"openIncidents": open,
 		"alertChannels": channels,
+		"alertsFailing": alertsFailing,
 		"checks":        len(checks),
 		"enabled":       enabled,
 		"operational":   counts[check.StatusOperational],

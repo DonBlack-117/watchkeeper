@@ -150,6 +150,26 @@ describe("App", () => {
     );
   });
 
+  it("warns when the last alert was not delivered", async () => {
+    const summary = dashboardRoutes["GET /api/v1/summary"];
+    if (!summary) throw new Error("no summary route");
+    stubFetch({
+      ...dashboardRoutes,
+      "GET /api/v1/summary": (...args) => {
+        const res = summary(...args);
+        const body = res.body as { data: Record<string, unknown> };
+        return {
+          ...res,
+          body: { data: { ...body.data, alertsFailing: true } },
+        };
+      },
+    });
+    render(<App />);
+    expect(
+      await screen.findByText(/last alert was not delivered/),
+    ).toBeInTheDocument();
+  });
+
   it("renders KPIs and the services table", async () => {
     stubFetch(dashboardRoutes);
     render(<App />);

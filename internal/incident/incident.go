@@ -9,6 +9,7 @@ import (
 	"html"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/DonBlack-117/watchkeeper/internal/check"
@@ -54,6 +55,7 @@ type Manager struct {
 	log    *slog.Logger
 	opts   Options
 	now    func() time.Time
+	fails  atomic.Int64 // incident updates that failed in a row
 }
 
 // New returns a Manager.
@@ -66,17 +68,29 @@ func New(st Store, sender Sender, log *slog.Logger, opts Options) *Manager {
 func (m *Manager) Process(ctx context.Context, c check.Check, res check.Result) {
 	recent, err := m.store.RecentResultsFor(ctx, c.ID, 3, c.UpdatedAt)
 	if err != nil {
+		m.fails.Add(1)
 		m.log.Error("incident: recent results", "check_id", c.ID, "err", err)
 		return
 	}
 	status := check.StatusFrom(recent)
 	tr, err := m.store.ApplyStatus(ctx, c.ID, status, res.StartedAt, res.Error)
 	if err != nil {
+		m.fails.Add(1)
 		m.log.Error("incident: apply status", "check_id", c.ID, "status", status, "err", err)
 	} else {
+		m.fails.Store(0)
 		m.alert(ctx, c, res, tr)
 	}
 	m.certWarning(ctx, c, res)
+}
+
+// Healthy reports an error when several incident updates in a row failed: the
+// results are saved, but outages would open no incident and send no alert.
+func (m *Manager) Healthy() error {
+	if n := m.fails.Load(); n >= 3 {
+		return fmt.Errorf("%d incident updates in a row failed", n)
+	}
+	return nil
 }
 
 func (m *Manager) alert(ctx context.Context, c check.Check, res check.Result, tr store.Transition) {
