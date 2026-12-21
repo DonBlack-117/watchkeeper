@@ -12,7 +12,7 @@ services:
     env_file: .env
     environment:
       WK_ADDR: 0.0.0.0:8090
-      WK_DATABASE_URL: postgres://watchkeeper:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/watchkeeper?sslmode=disable
+      WK_DATABASE_URL: postgres://watchkeeper:${WK_DB_PASSWORD:?set WK_DB_PASSWORD in .env}@postgres:5432/watchkeeper?sslmode=disable
       # Only Caddy, at its fixed address, may set X-Forwarded-For.
       WK_TRUSTED_PROXIES: 172.30.0.2
       WK_COOKIE_SECURE: "true"
@@ -30,16 +30,20 @@ services:
     networks: [internal]
 
   postgres:
-    image: docker.io/library/postgres:16-alpine
+    image: docker.io/library/postgres:18-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: watchkeeper
-      POSTGRES_USER: watchkeeper
+      # Superuser for maintenance only; the app logs in as its own role
+      # (postgres-init.sh).
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      WK_DB_PASSWORD: ${WK_DB_PASSWORD:?set WK_DB_PASSWORD in .env}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # Postgres 18 images keep data in a versioned folder under this path.
+      - pgdata:/var/lib/postgresql
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U watchkeeper -d watchkeeper"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d watchkeeper"]
       interval: 5s
       timeout: 3s
       retries: 10

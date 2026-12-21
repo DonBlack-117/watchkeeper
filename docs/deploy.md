@@ -31,12 +31,12 @@ In the EC2 console (region of your choice):
 Without a domain, use the Elastic IP through [sslip.io](https://sslip.io): `3.91.10.20` becomes `3-91-10-20.sslip.io`, which resolves to that IP and gets a real certificate.
 
 ```bash
-scp -i key.pem deploy/compose.yaml deploy/Caddyfile deploy/.env.example ec2-user@3.91.10.20:/opt/watchkeeper/
+scp -i key.pem deploy/compose.yaml deploy/Caddyfile deploy/postgres-init.sh deploy/.env.example ec2-user@3.91.10.20:/opt/watchkeeper/
 ssh -i key.pem ec2-user@3.91.10.20
 cd /opt/watchkeeper
 cp .env.example .env && chmod 600 .env
-openssl rand -hex 24   # POSTGRES_PASSWORD
-nano .env              # WK_DOMAIN, POSTGRES_PASSWORD, WK_ADMIN_USER, WK_ADMIN_PASSWORD
+openssl rand -hex 24   # POSTGRES_PASSWORD (run twice: also WK_DB_PASSWORD)
+nano .env              # WK_DOMAIN, POSTGRES_PASSWORD, WK_DB_PASSWORD, WK_ADMIN_USER, WK_ADMIN_PASSWORD
 docker compose up -d
 docker compose logs -f app
 ```

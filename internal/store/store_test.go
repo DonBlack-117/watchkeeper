@@ -24,7 +24,7 @@ func newStore(t *testing.T) *Store {
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	ctx := context.Background()
 
-	pg, err := postgres.Run(ctx, "docker.io/library/postgres:16-alpine",
+	pg, err := postgres.Run(ctx, "docker.io/library/postgres:18-alpine",
 		postgres.WithDatabase("watchkeeper"),
 		postgres.WithUsername("watchkeeper"),
 		postgres.WithPassword("watchkeeper"),
