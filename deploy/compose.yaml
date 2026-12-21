@@ -9,8 +9,26 @@ services:
   app:
     image: ${WK_IMAGE:?set WK_IMAGE in .env}
     restart: unless-stopped
-    env_file: .env
+    # Only the app's own settings: never the whole .env, which also holds the
+    # database superuser's and Grafana's passwords.
     environment:
+      WK_ADMIN_USER: ${WK_ADMIN_USER:-}
+      WK_ADMIN_PASSWORD: ${WK_ADMIN_PASSWORD:-}
+      WK_API_TOKEN: ${WK_API_TOKEN:-}
+      WK_TELEGRAM_BOT_TOKEN: ${WK_TELEGRAM_BOT_TOKEN:-}
+      WK_TELEGRAM_CHAT_ID: ${WK_TELEGRAM_CHAT_ID:-}
+      WK_ALERT_ON_DEGRADED: ${WK_ALERT_ON_DEGRADED:-}
+      WK_PUBLIC_URL: ${WK_PUBLIC_URL:-}
+      WK_ANTHROPIC_API_KEY: ${WK_ANTHROPIC_API_KEY:-}
+      WK_TRIAGE_MODEL: ${WK_TRIAGE_MODEL:-}
+      WK_TRIAGE_EFFORT: ${WK_TRIAGE_EFFORT:-}
+      WK_TRIAGE_AUTO: ${WK_TRIAGE_AUTO:-}
+      WK_TRIAGE_DAILY_LIMIT: ${WK_TRIAGE_DAILY_LIMIT:-}
+      WK_ALLOW_PRIVATE_TARGETS: ${WK_ALLOW_PRIVATE_TARGETS:-}
+      WK_MAX_CONCURRENT: ${WK_MAX_CONCURRENT:-}
+      WK_MAX_CHECKS: ${WK_MAX_CHECKS:-}
+      WK_RETENTION_DAYS: ${WK_RETENTION_DAYS:-}
+      WK_LOG_LEVEL: ${WK_LOG_LEVEL:-}
       WK_ADDR: 0.0.0.0:8090
       WK_DATABASE_URL: postgres://watchkeeper:${WK_DB_PASSWORD:?set WK_DB_PASSWORD in .env}@postgres:5432/watchkeeper?sslmode=disable
       # Only Caddy, at its fixed address, may set X-Forwarded-For.
