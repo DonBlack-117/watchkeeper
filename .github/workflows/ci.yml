@@ -27,6 +27,7 @@ jobs:
       - run: go test -race -coverprofile=coverage.out ./...
       - run: go tool cover -func=coverage.out | tail -1
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - run: bash deploy/roll_test.sh
 
   web:
     runs-on: ubuntu-latest
